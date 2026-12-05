@@ -17,6 +17,7 @@
 #include "State.h"
 #include "TruePBR.h"
 #include "Util.h"
+#include "Utils/FrameProbe.h"
 #include "Utils/ShaderDescriptor.h"
 #include "Utils/TracyZones.h"
 #include "Utils/VersionedRelocation.h"
@@ -42,7 +43,6 @@
 #include "Features/VolumetricLighting.h"
 #include "Features/Wind/Wind.h"
 
-#include <cstdlib>
 #include <optional>
 #include <unordered_map>
 
@@ -53,16 +53,6 @@ namespace
 	std::unordered_map<void*, std::shared_ptr<const ShaderBytecode>> ShaderBytecodeMap;
 	std::mutex ShaderBytecodeMutex;
 	std::mutex ShaderDumpMutex;
-
-	/// Upstream InitD3D timing; default is deferred Menu::Init on first Present.
-	bool EagerMenuInitEnabled()
-	{
-		static const bool eager = [] {
-			const char* value = std::getenv("OPEN_SHADERS_EAGER_MENU_INIT");
-			return value && value[0] == '1';
-		}();
-		return eager;
-	}
 
 	void NormalizeLegacyUtilityDescriptors(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor)
 	{
@@ -651,7 +641,7 @@ struct IDXGISwapChain_Present
 		// Frame/Proton: Menu::Init (ImGui CreateDeviceObjects) AVs if run inside
 		// InitD3D. Defer until the first Present so the swap chain/device have
 		// completed a real frame. Opt out with OPEN_SHADERS_EAGER_MENU_INIT=1.
-		if (auto* menu = globals::menu; menu && !menu->initialized && !EagerMenuInitEnabled()) {
+		if (auto* menu = globals::menu; menu && !menu->initialized && !Util::FrameProbe::EagerMenuInit()) {
 			logger::info("Deferred Menu::Init on first Present (Frame/Proton workaround)");
 			menu->Init();
 		}
@@ -973,11 +963,15 @@ namespace Hooks
 			globals::ReInit();
 
 			logger::info("Detouring virtual function tables");
-			stl::detour_vfunc<13, IDXGISwapChain_ResizeBuffers>(globals::d3d::swapChain);
-			// InstallSwapChainPresentHooks installs SwapChainPresentBottom (suppression) and OMSetBlendState first.
-			// IDXGISwapChain_Present is installed last so it sits above SwapChainPresentBottom and fires first of the two.
-			HDRDisplay::InstallSwapChainPresentHooks(globals::d3d::swapChain, originalPresent);
-			stl::detour_vfunc<8, IDXGISwapChain_Present>(globals::d3d::swapChain, originalPresent);
+			if (Util::FrameProbe::SkipSwapchainHooks()) {
+				logger::info("PROBE: OPEN_SHADERS_PROBE_SKIP_SWAPCHAIN_HOOKS=1 — skipping Present/HDR/ResizeBuffers detours");
+			} else {
+				stl::detour_vfunc<13, IDXGISwapChain_ResizeBuffers>(globals::d3d::swapChain);
+				// InstallSwapChainPresentHooks installs SwapChainPresentBottom (suppression) and OMSetBlendState first.
+				// IDXGISwapChain_Present is installed last so it sits above SwapChainPresentBottom and fires first of the two.
+				HDRDisplay::InstallSwapChainPresentHooks(globals::d3d::swapChain, originalPresent);
+				stl::detour_vfunc<8, IDXGISwapChain_Present>(globals::d3d::swapChain, originalPresent);
+			}
 
 			auto shaderCache = globals::shaderCache;
 			if (shaderCache->IsDump()) {
@@ -985,15 +979,25 @@ namespace Hooks
 				stl::detour_vfunc<15, ID3D11Device_CreatePixelShader>(globals::d3d::device);
 			}
 
-			stl::detour_vfunc<23, ID3D11Device_CreateSamplerState>(globals::d3d::device);
+			if (Util::FrameProbe::SkipSamplerHook()) {
+				logger::info("PROBE: OPEN_SHADERS_PROBE_SKIP_SAMPLER_HOOK=1 — skipping CreateSamplerState detour");
+			} else {
+				stl::detour_vfunc<23, ID3D11Device_CreateSamplerState>(globals::d3d::device);
+			}
 
-			globals::InstallD3DHooks(globals::d3d::context);
+			if (Util::FrameProbe::SkipD3DContextHooks()) {
+				logger::info("PROBE: OPEN_SHADERS_PROBE_SKIP_D3D_CONTEXT_HOOKS=1 — skipping InstallD3DHooks");
+			} else {
+				globals::InstallD3DHooks(globals::d3d::context);
+			}
 
 			// Default: defer Menu::Init to first Present (see IDXGISwapChain_Present).
 			// Eager path keeps upstream timing for non-Proton / debug.
-			if (EagerMenuInitEnabled()) {
+			if (Util::FrameProbe::EagerMenuInit()) {
 				logger::info("OPEN_SHADERS_EAGER_MENU_INIT=1 - Menu::Init during InitD3D");
 				globals::menu->Init();
+			} else if (Util::FrameProbe::SkipSwapchainHooks()) {
+				logger::info("PROBE: swapchain hooks skipped — Menu::Init will not run via Present (use EAGER=1 if needed)");
 			} else {
 				logger::info("Deferring Menu::Init until first Present");
 			}

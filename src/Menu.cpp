@@ -51,6 +51,7 @@
 #include "ShaderCache.h"
 #include "State.h"
 #include "Util.h"
+#include "Utils/FrameProbe.h"
 #include "Utils/ImGuiLayout.h"
 #include "Utils/MathUtils.h"
 #include "Utils/SettingsPatch.h"
@@ -872,21 +873,33 @@ void Menu::Init()
 		}
 	}
 	// Load UI icons
-	if (!Util::InitializeMenuIcons(this)) {
+	if (Util::FrameProbe::SkipMenuIcons()) {
+		logger::info("PROBE: OPEN_SHADERS_PROBE_SKIP_MENU_ICONS=1 — skipping InitializeMenuIcons");
+	} else if (!Util::InitializeMenuIcons(this)) {
 		logger::warn("Menu::Init() - Failed to load UI icons. Will fallback to text buttons");
 	}
 
-	Util::CursorLoader::Reload(this);
+	if (Util::FrameProbe::SkipCursorLoader()) {
+		logger::info("PROBE: OPEN_SHADERS_PROBE_SKIP_CURSOR_LOADER=1 — skipping CursorLoader::Reload");
+	} else {
+		Util::CursorLoader::Reload(this);
+	}
 
 	// Initialize background blur system
-	if (!BackgroundBlur::Initialize()) {
+	if (Util::FrameProbe::SkipBackgroundBlur()) {
+		logger::info("PROBE: OPEN_SHADERS_PROBE_SKIP_BG_BLUR=1 — skipping BackgroundBlur::Initialize");
+	} else if (!BackgroundBlur::Initialize()) {
 		logger::warn("Menu::Init() - Failed to initialize background blur system");
 	}
 
 	// Detours must land before any feature draws, and this is the first guaranteed render-thread
 	// point; Install logs its own failure and leaves the interceptor inert.
-	SceneWidgetInterceptor::Install();
-	Util::UIHooks::Install();
+	if (Util::FrameProbe::SkipMenuUiHooks()) {
+		logger::info("PROBE: OPEN_SHADERS_PROBE_SKIP_MENU_UI_HOOKS=1 — skipping SceneWidgetInterceptor/UIHooks");
+	} else {
+		SceneWidgetInterceptor::Install();
+		Util::UIHooks::Install();
+	}
 
 	initialized = true;
 }
