@@ -42,6 +42,7 @@
 #include "Features/VolumetricLighting.h"
 #include "Features/Wind/Wind.h"
 
+#include <cstdlib>
 #include <optional>
 #include <unordered_map>
 
@@ -52,6 +53,16 @@ namespace
 	std::unordered_map<void*, std::shared_ptr<const ShaderBytecode>> ShaderBytecodeMap;
 	std::mutex ShaderBytecodeMutex;
 	std::mutex ShaderDumpMutex;
+
+	/// Upstream InitD3D timing; default is deferred Menu::Init on first Present.
+	bool EagerMenuInitEnabled()
+	{
+		static const bool eager = [] {
+			const char* value = std::getenv("OPEN_SHADERS_EAGER_MENU_INIT");
+			return value && value[0] == '1';
+		}();
+		return eager;
+	}
 
 	void NormalizeLegacyUtilityDescriptors(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor)
 	{
@@ -637,6 +648,14 @@ struct IDXGISwapChain_Present
 {
 	static HRESULT WINAPI thunk(IDXGISwapChain* This, UINT SyncInterval, UINT Flags)
 	{
+		// Frame/Proton: Menu::Init (ImGui CreateDeviceObjects) AVs if run inside
+		// InitD3D. Defer until the first Present so the swap chain/device have
+		// completed a real frame. Opt out with OPEN_SHADERS_EAGER_MENU_INIT=1.
+		if (auto* menu = globals::menu; menu && !menu->initialized && !EagerMenuInitEnabled()) {
+			logger::info("Deferred Menu::Init on first Present (Frame/Proton workaround)");
+			menu->Init();
+		}
+
 		const bool armStartupMenuBlurSource =
 			!globals::state->startupMenuBlurSourceReady &&
 			globals::state->startupMenuInitializationComplete.load(std::memory_order_acquire);
@@ -769,6 +788,11 @@ struct ID3D11Device_CreateSamplerState
 {
 	static HRESULT STDMETHODCALLTYPE thunk(ID3D11Device* This, D3D11_SAMPLER_DESC* pSamplerDesc, ID3D11SamplerState** ppSamplerState)
 	{
+		// ImGui CreateDeviceObjects (and some backends) can reach this during
+		// menu init; null-deref AVd before DXVK (see CS main-menu CTD reports).
+		if (!pSamplerDesc) {
+			return func(This, pSamplerDesc, ppSamplerState);
+		}
 		// Limit Anisotropy to 8x for performance
 		D3D11_SAMPLER_DESC descCopy = *pSamplerDesc;  // make a copy, pSamplerDesc is supposed to be immutable
 		descCopy.MaxAnisotropy = std::min(descCopy.MaxAnisotropy, 8u);
@@ -965,7 +989,14 @@ namespace Hooks
 
 			globals::InstallD3DHooks(globals::d3d::context);
 
-			globals::menu->Init();
+			// Default: defer Menu::Init to first Present (see IDXGISwapChain_Present).
+			// Eager path keeps upstream timing for non-Proton / debug.
+			if (EagerMenuInitEnabled()) {
+				logger::info("OPEN_SHADERS_EAGER_MENU_INIT=1 - Menu::Init during InitD3D");
+				globals::menu->Init();
+			} else {
+				logger::info("Deferring Menu::Init until first Present");
+			}
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};

@@ -31,6 +31,7 @@
 #include "../Globals.h"
 #include "../Util.h"
 #include "../Utils/FileSystem.h"
+#include "../Utils/SehGuard.h"
 #include "../Utils/UI.h"
 #include "Features/VR.h"
 
@@ -736,7 +737,16 @@ bool ThemeManager::ReloadFont(const Menu& menu, float& cachedFontSize)
 
 	ImGui_ImplDX11_InvalidateDeviceObjects();
 
-	if (!ImGui_ImplDX11_CreateDeviceObjects()) {
+	// Soft-fail on AV: Proton/DXVK has hard-crashed here during Menu::Init.
+	// Without SEH the emergency fallback below never runs.
+	bool createDeviceObjectsOk = false;
+	DWORD createDeviceObjectsFault = 0;
+	if (!Util::SehGuarded([&] { createDeviceObjectsOk = ImGui_ImplDX11_CreateDeviceObjects(); }, &createDeviceObjectsFault)) {
+		logger::error("ReloadFont: CreateDeviceObjects AV (SEH 0x{:X})", createDeviceObjectsFault);
+		createDeviceObjectsOk = false;
+	}
+
+	if (!createDeviceObjectsOk) {
 		logger::error("ReloadFont: Failed to create device objects");
 
 		// Emergency fallback: restore with default font and retry device objects
@@ -749,12 +759,16 @@ bool ThemeManager::ReloadFont(const Menu& menu, float& cachedFontSize)
 		bool recoverySucceeded = false;
 		if (fallbackFont && io.Fonts->Build()) {
 			ImGui_ImplDX11_InvalidateDeviceObjects();
-			if (ImGui_ImplDX11_CreateDeviceObjects()) {
+			DWORD recoveryFault = 0;
+			bool recoveryCreateOk = false;
+			if (Util::SehGuarded([&] { recoveryCreateOk = ImGui_ImplDX11_CreateDeviceObjects(); }, &recoveryFault) && recoveryCreateOk) {
 				atlas.loadedFontRoles.fill(fallbackFont);
 				atlas.sectionHeadingFont = fallbackFont;
 				io.FontDefault = fallbackFont;
 				atlas.cachedFontName = "ImGui Default";
 				recoverySucceeded = true;
+			} else if (recoveryFault) {
+				logger::error("ReloadFont: recovery CreateDeviceObjects AV (SEH 0x{:X})", recoveryFault);
 			}
 		}
 

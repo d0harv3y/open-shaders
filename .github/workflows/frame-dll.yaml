@@ -1,0 +1,47 @@
+name: "Frame: Cross-Compile DLL"
+
+# Steam Frame / Proton testers: build CommunityShaders.dll via Linux-ClangCL
+# without the full Windows AIO release pipeline. Download the
+# CommunityShaders-dll-linux-clangcl artifact and drop the DLL into MO2.
+
+on:
+    workflow_dispatch:
+    push:
+        branches:
+            - "frame/**"
+        paths:
+            - "**.cpp"
+            - "**.h"
+            - "**.hpp"
+            - "**.c"
+            - "**.hlsl"
+            - "**.hlsli"
+            - "src/**"
+            - "include/**"
+            - "features/**"
+            - "package/Shaders/**"
+            - "CMakeLists.txt"
+            - "CMakePresets.json"
+            - "vcpkg.json"
+            - "vcpkg-configuration.json"
+            - ".gitmodules"
+            - "extern/**"
+            - "cmake/**"
+            - ".github/workflows/frame-dll.yaml"
+            - ".github/workflows/_shared-cross-compile.yaml"
+
+permissions:
+    contents: read
+
+concurrency:
+    group: frame-dll-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    cross-compile:
+        name: Linux-ClangCL DLL
+        uses: ./.github/workflows/_shared-cross-compile.yaml
+        with:
+            ref: ${{ github.sha }}
+            repository: ${{ github.repository }}
+            cache-key-suffix: "-frame-dll"
