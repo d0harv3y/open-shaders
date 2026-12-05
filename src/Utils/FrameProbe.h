@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdlib>
+#include <cstring>
 
 namespace Util::FrameProbe
 {
@@ -9,6 +10,34 @@ namespace Util::FrameProbe
 	{
 		const char* value = std::getenv(a_name);
 		return value && value[0] == '1';
+	}
+
+	/// Steam Frame / aarch64 Wine host (or OPEN_SHADERS_FRAME=1). OPEN_SHADERS_FRAME=0 forces off.
+	inline bool IsFrameHost()
+	{
+		const char* forced = std::getenv("OPEN_SHADERS_FRAME");
+		if (forced) {
+			if (forced[0] == '0') {
+				return false;
+			}
+			if (forced[0] == '1') {
+				return true;
+			}
+		}
+		const char* arch = std::getenv("PROCESSOR_ARCHITECTURE");
+		if (arch && (_stricmp(arch, "ARM64") == 0 || _stricmp(arch, "ARM") == 0)) {
+			return true;
+		}
+		const char* archW6432 = std::getenv("PROCESSOR_ARCHITEW6432");
+		if (archW6432 && (_stricmp(archW6432, "ARM64") == 0 || _stricmp(archW6432, "ARM") == 0)) {
+			return true;
+		}
+		const char* ident = std::getenv("PROCESSOR_IDENTIFIER");
+		if (ident && (std::strstr(ident, "ARMv") != nullptr || std::strstr(ident, "ARM64") != nullptr ||
+						 std::strstr(ident, "Qualcomm") != nullptr || std::strstr(ident, "Snapdragon") != nullptr)) {
+			return true;
+		}
+		return false;
 	}
 
 	/// Upstream InitD3D Menu::Init timing (default: defer to first Present).

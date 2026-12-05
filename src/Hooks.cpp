@@ -783,6 +783,16 @@ struct ID3D11Device_CreateSamplerState
 		if (!pSamplerDesc) {
 			return func(This, pSamplerDesc, ppSamplerState);
 		}
+		// Frame/Proton/DXVK: desc copy + MaxAnisotropy clamp correlated with
+		// ILLEGAL_INSTRUCTION in d3d11. Pass through on Frame; peel SKIP_SAMPLER_HOOK to test.
+		if (Util::FrameProbe::IsFrameHost()) {
+			static bool logged = false;
+			if (!logged) {
+				logged = true;
+				logger::info("Frame: CreateSamplerState pass-through (no anisotropy clamp)");
+			}
+			return func(This, pSamplerDesc, ppSamplerState);
+		}
 		// Limit Anisotropy to 8x for performance
 		D3D11_SAMPLER_DESC descCopy = *pSamplerDesc;  // make a copy, pSamplerDesc is supposed to be immutable
 		descCopy.MaxAnisotropy = std::min(descCopy.MaxAnisotropy, 8u);
