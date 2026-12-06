@@ -190,8 +190,9 @@ namespace stl
 		const auto original = a_original ? a_original : vtable[idx];
 		if (original == reinterpret_cast<std::uintptr_t>(T::thunk) || detour_is_installed(original, reinterpret_cast<PVOID>(T::thunk)))
 			return;
-		T::func = Util::VTableHookFallback(target, idx, reinterpret_cast<PVOID>(T::thunk), -1);
-		if (T::func)
+		const auto hooked = Util::VTableHookFallback(target, idx, reinterpret_cast<PVOID>(T::thunk), -1);
+		T::func = hooked;
+		if (hooked)
 			detour_record_installed(original, reinterpret_cast<PVOID>(T::thunk));
 	}
 }
