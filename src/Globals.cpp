@@ -474,10 +474,13 @@ namespace globals
  */
 	void InstallD3DHooks(ID3D11DeviceContext* a_context)
 	{
-		// Frame/DXVK: Map/Unmap-only still CTD'd ~28s at the same d3d11+04110B0
-		// (BSComputeShader / ShadowSceneNode) — any context detour_vfunc is the seam.
+		// Frame/FEX: Detours trampolines on DXVK context methods ILLEGAL_INSTRUCTION
+		// (~28s d3d11+04110B0). Use vtable-only Map/Unmap for framebuffer/lighting CBs;
+		// still skip Draw/stereo/PerfMode context hooks until those are proven.
 		if (Util::FrameProbe::IsFrameHost()) {
-			logger::info("Frame: not installing InstallD3DHooks (Map/Unmap/Draw context detour_vfunc seam)");
+			logger::info("Frame: InstallD3DHooks Map/Unmap via vtable-only (no Detours trampoline)");
+			stl::detour_vfunc_vtable_only<14, ID3D11DeviceContext_Map>(a_context);
+			stl::detour_vfunc_vtable_only<15, ID3D11DeviceContext_Unmap>(a_context);
 			return;
 		}
 

@@ -179,6 +179,21 @@ namespace stl
 		else
 			T::func = Util::VTableHookFallback(target, idx, reinterpret_cast<PVOID>(T::thunk), result);
 	}
+
+	// Frame/FEX: Detours can "succeed" then ILLEGAL_INSTRUCTION when the trampoline runs
+	// against DXVK under translation. Skip Detours; only rewrite the object's vtable slot
+	// (in-place or clone — see VTableHookFallback).
+	template <std::size_t idx, class T>
+	void detour_vfunc_vtable_only(void* target, std::uintptr_t a_original = 0)
+	{
+		auto vtable = *reinterpret_cast<uintptr_t**>(target);
+		const auto original = a_original ? a_original : vtable[idx];
+		if (original == reinterpret_cast<std::uintptr_t>(T::thunk) || detour_is_installed(original, reinterpret_cast<PVOID>(T::thunk)))
+			return;
+		T::func = Util::VTableHookFallback(target, idx, reinterpret_cast<PVOID>(T::thunk), -1);
+		if (T::func)
+			detour_record_installed(original, reinterpret_cast<PVOID>(T::thunk));
+	}
 }
 
 namespace logger = SKSE::log;
