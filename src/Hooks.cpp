@@ -652,13 +652,20 @@ struct IDXGISwapChain_Present
 		// Nsight Perf passes span one frame's rendering: ended before the overlay and Present, begun after.
 		NvPerf::OnPresentBegin();
 
-		HRESULT retval = globals::features::hdrDisplay.HandleSwapChainPresent(
-			This,
-			SyncInterval,
-			Flags,
-			[&](IDXGISwapChain* swapChain, UINT syncInterval, UINT presentFlags) {
-				return func(swapChain, syncInterval, presentFlags);
-			});
+		HRESULT retval;
+		if (Util::FrameProbe::IsFrameHost()) {
+			// Skip HDRDisplay Present wrapper on Frame (HDR feature ignored on VR;
+			// wrapper still pulls screenshot/upscaling/UI composite paths).
+			retval = func(This, SyncInterval, Flags);
+		} else {
+			retval = globals::features::hdrDisplay.HandleSwapChainPresent(
+				This,
+				SyncInterval,
+				Flags,
+				[&](IDXGISwapChain* swapChain, UINT syncInterval, UINT presentFlags) {
+					return func(swapChain, syncInterval, presentFlags);
+				});
+		}
 
 		if (SUCCEEDED(retval) && armStartupMenuBlurSource)
 			globals::state->startupMenuBlurSourceReady = true;
@@ -975,6 +982,12 @@ namespace Hooks
 			logger::info("Detouring virtual function tables");
 			if (Util::FrameProbe::SkipSwapchainHooks()) {
 				logger::info("PROBE: OPEN_SHADERS_PROBE_SKIP_SWAPCHAIN_HOOKS=1 — skipping Present/HDR/ResizeBuffers detours");
+			} else if (Util::FrameProbe::IsFrameHost()) {
+				// Full swapchain path CTD'd ~27s LoadingMenu AV (write @ 0x100000003).
+				// InstallSwapChainPresentHooks also detour_vfunc's OMSetBlendState on the
+				// context — same class of seam as CreateSamplerState. Frame: Present-only.
+				logger::info("Frame: Present-only swapchain hook (skip HDR/OMSetBlendState/ResizeBuffers)");
+				stl::detour_vfunc<8, IDXGISwapChain_Present>(globals::d3d::swapChain, originalPresent);
 			} else {
 				stl::detour_vfunc<13, IDXGISwapChain_ResizeBuffers>(globals::d3d::swapChain);
 				// InstallSwapChainPresentHooks installs SwapChainPresentBottom (suppression) and OMSetBlendState first.
