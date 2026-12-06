@@ -991,6 +991,11 @@ namespace Hooks
 
 			if (Util::FrameProbe::SkipSamplerHook()) {
 				logger::info("PROBE: OPEN_SHADERS_PROBE_SKIP_SAMPLER_HOOK=1 — skipping CreateSamplerState detour");
+			} else if (Util::FrameProbe::IsFrameHost()) {
+				// Pass-through thunk still CTD'd at d3d11+0420180 (~7s) with CS on stack —
+				// installing detour_vfunc<23> itself is the seam on Frame/DXVK. Skip install;
+				// lose MaxAnisotropy clamp only (acceptable on Frame).
+				logger::info("Frame: not installing CreateSamplerState detour (detour_vfunc seam)");
 			} else {
 				stl::detour_vfunc<23, ID3D11Device_CreateSamplerState>(globals::d3d::device);
 			}
