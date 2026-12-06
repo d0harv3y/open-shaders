@@ -474,16 +474,15 @@ namespace globals
  */
 	void InstallD3DHooks(ID3D11DeviceContext* a_context)
 	{
-		stl::detour_vfunc<14, ID3D11DeviceContext_Map>(a_context);
-		stl::detour_vfunc<15, ID3D11DeviceContext_Unmap>(a_context);
-
-		// Frame/DXVK: full InstallD3DHooks CTD'd ~26s at d3d11+04110B0 (BSComputeShader).
-		// Keep Map/Unmap (framebuffer cache / lighting CB path); skip Draw + stereo + PerfMode
-		// context detours — same detour_vfunc seam class as sampler/Present.
+		// Frame/DXVK: Map/Unmap-only still CTD'd ~28s at the same d3d11+04110B0
+		// (BSComputeShader / ShadowSceneNode) — any context detour_vfunc is the seam.
 		if (Util::FrameProbe::IsFrameHost()) {
-			logger::info("Frame: InstallD3DHooks Map/Unmap only (skip Draw/stereo/PerfMode context detours)");
+			logger::info("Frame: not installing InstallD3DHooks (Map/Unmap/Draw context detour_vfunc seam)");
 			return;
 		}
+
+		stl::detour_vfunc<14, ID3D11DeviceContext_Map>(a_context);
+		stl::detour_vfunc<15, ID3D11DeviceContext_Unmap>(a_context);
 
 		// VR stereo optimization hooks: installed only when stereo reprojection is enabled at startup.
 		// Changing stereoMode at runtime requires a restart; the UI communicates this to the user.
