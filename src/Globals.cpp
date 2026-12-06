@@ -1,6 +1,7 @@
 #include "Globals.h"
 
 #include "Utils/D3D.h"
+#include "Utils/FrameProbe.h"
 
 #include "Deferred.h"
 #include "Feature.h"
@@ -475,6 +476,14 @@ namespace globals
 	{
 		stl::detour_vfunc<14, ID3D11DeviceContext_Map>(a_context);
 		stl::detour_vfunc<15, ID3D11DeviceContext_Unmap>(a_context);
+
+		// Frame/DXVK: full InstallD3DHooks CTD'd ~26s at d3d11+04110B0 (BSComputeShader).
+		// Keep Map/Unmap (framebuffer cache / lighting CB path); skip Draw + stereo + PerfMode
+		// context detours — same detour_vfunc seam class as sampler/Present.
+		if (Util::FrameProbe::IsFrameHost()) {
+			logger::info("Frame: InstallD3DHooks Map/Unmap only (skip Draw/stereo/PerfMode context detours)");
+			return;
+		}
 
 		// VR stereo optimization hooks: installed only when stereo reprojection is enabled at startup.
 		// Changing stereoMode at runtime requires a restart; the UI communicates this to the user.
