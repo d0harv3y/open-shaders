@@ -41,9 +41,10 @@ namespace Util::FrameProbe
 	}
 
 	/// Upstream InitD3D Menu::Init timing (default: defer to first Present).
+	/// Frame always eagers: Present detours are skipped/vtable-only and deferred Init never runs otherwise.
 	inline bool EagerMenuInit()
 	{
-		return EnvIsOne("OPEN_SHADERS_EAGER_MENU_INIT");
+		return EnvIsOne("OPEN_SHADERS_EAGER_MENU_INIT") || IsFrameHost();
 	}
 
 	// Layer A — InitD3D after original Init3D / ReInit (OPEN_SHADERS_PROBE_SKIP_*=1)

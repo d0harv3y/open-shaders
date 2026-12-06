@@ -652,20 +652,15 @@ struct IDXGISwapChain_Present
 		// Nsight Perf passes span one frame's rendering: ended before the overlay and Present, begun after.
 		NvPerf::OnPresentBegin();
 
-		HRESULT retval;
-		if (Util::FrameProbe::IsFrameHost()) {
-			// Skip HDRDisplay Present wrapper on Frame (HDR feature ignored on VR;
-			// wrapper still pulls screenshot/upscaling/UI composite paths).
-			retval = func(This, SyncInterval, Flags);
-		} else {
-			retval = globals::features::hdrDisplay.HandleSwapChainPresent(
-				This,
-				SyncInterval,
-				Flags,
-				[&](IDXGISwapChain* swapChain, UINT syncInterval, UINT presentFlags) {
-					return func(swapChain, syncInterval, presentFlags);
-				});
-		}
+		// Frame installs this thunk via vtable-only (no Detours). Still run the normal
+		// overlay path — without DrawOverlay the Open Shaders menu never appears.
+		HRESULT retval = globals::features::hdrDisplay.HandleSwapChainPresent(
+			This,
+			SyncInterval,
+			Flags,
+			[&](IDXGISwapChain* swapChain, UINT syncInterval, UINT presentFlags) {
+				return func(swapChain, syncInterval, presentFlags);
+			});
 
 		if (SUCCEEDED(retval) && armStartupMenuBlurSource)
 			globals::state->startupMenuBlurSourceReady = true;
@@ -983,10 +978,10 @@ namespace Hooks
 			if (Util::FrameProbe::SkipSwapchainHooks()) {
 				logger::info("PROBE: OPEN_SHADERS_PROBE_SKIP_SWAPCHAIN_HOOKS=1 — skipping Present/HDR/ResizeBuffers detours");
 			} else if (Util::FrameProbe::IsFrameHost()) {
-				// Present-only detour still CTD'd ~33s ILLEGAL_INSTRUCTION in dxgi.dll with
-				// imgui-vr-helper on stack — detour_vfunc on IDXGISwapChain::Present is the seam.
-				// Menu::Init stays on OPEN_SHADERS_EAGER_MENU_INIT / deferred path unused on Frame.
-				logger::info("Frame: not installing swapchain Present/HDR/ResizeBuffers detours (detour_vfunc seam)");
+				// Detours Present trampoline CTD'd in dxgi; Map/Unmap proved vtable-only works.
+				// Install Present via vtable rewrite only (no HDR/OMSetBlendState/ResizeBuffers).
+				logger::info("Frame: Present via vtable-only (skip HDR/OMSetBlendState/ResizeBuffers Detours)");
+				stl::detour_vfunc_vtable_only<8, IDXGISwapChain_Present>(globals::d3d::swapChain, originalPresent);
 			} else {
 				stl::detour_vfunc<13, IDXGISwapChain_ResizeBuffers>(globals::d3d::swapChain);
 				// InstallSwapChainPresentHooks installs SwapChainPresentBottom (suppression) and OMSetBlendState first.
