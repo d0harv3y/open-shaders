@@ -983,11 +983,10 @@ namespace Hooks
 			if (Util::FrameProbe::SkipSwapchainHooks()) {
 				logger::info("PROBE: OPEN_SHADERS_PROBE_SKIP_SWAPCHAIN_HOOKS=1 — skipping Present/HDR/ResizeBuffers detours");
 			} else if (Util::FrameProbe::IsFrameHost()) {
-				// Full swapchain path CTD'd ~27s LoadingMenu AV (write @ 0x100000003).
-				// InstallSwapChainPresentHooks also detour_vfunc's OMSetBlendState on the
-				// context — same class of seam as CreateSamplerState. Frame: Present-only.
-				logger::info("Frame: Present-only swapchain hook (skip HDR/OMSetBlendState/ResizeBuffers)");
-				stl::detour_vfunc<8, IDXGISwapChain_Present>(globals::d3d::swapChain, originalPresent);
+				// Present-only detour still CTD'd ~33s ILLEGAL_INSTRUCTION in dxgi.dll with
+				// imgui-vr-helper on stack — detour_vfunc on IDXGISwapChain::Present is the seam.
+				// Menu::Init stays on OPEN_SHADERS_EAGER_MENU_INIT / deferred path unused on Frame.
+				logger::info("Frame: not installing swapchain Present/HDR/ResizeBuffers detours (detour_vfunc seam)");
 			} else {
 				stl::detour_vfunc<13, IDXGISwapChain_ResizeBuffers>(globals::d3d::swapChain);
 				// InstallSwapChainPresentHooks installs SwapChainPresentBottom (suppression) and OMSetBlendState first.
