@@ -14,6 +14,7 @@
 #include "../../State.h"
 #include "../../Util.h"
 #include "../../Utils/FileSystem.h"
+#include "../../Utils/FrameProbe.h"
 #include "../../Utils/LazyShader.h"
 #include "AtlasAllocator.h"
 #include "ShadowCasterInternal.h"
@@ -145,10 +146,18 @@ namespace ShadowCasterManager
 			{
 				if (view && (view == s_atlas.dsv.get() || view == s_atlas.dsvReadOnly.get() ||
 								view == s_atlas.staticDsv.get())) {
-					s_clearsSwallowed.fetch_add(1, std::memory_order_relaxed);
+					const auto n = s_clearsSwallowed.fetch_add(1, std::memory_order_relaxed);
+					if (n == 0) {
+						logger::info("[SCM] ClearDSV hook: first atlas clear swallowed (view={})",
+							fmt::ptr(view));
+					}
 					return;
 				}
-				s_clearsPassed.fetch_add(1, std::memory_order_relaxed);
+				const auto n = s_clearsPassed.fetch_add(1, std::memory_order_relaxed);
+				if (n == 0) {
+					logger::info("[SCM] ClearDSV hook: first non-atlas clear passed through (view={})",
+						fmt::ptr(view));
+				}
 				func(self, view, flags, depth, stencil);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -160,6 +169,23 @@ namespace ShadowCasterManager
 			if (installed)
 				return;
 			installed = true;
+
+			if (Util::FrameProbe::SkipAtlasClearHook()) {
+				logger::info(
+					"PROBE: OPEN_SHADERS_PROBE_SKIP_ATLAS_CLEAR_HOOK=1 — skipping InstallClearHook "
+					"(atlas resources still created; engine full-surface clears will wipe tiles)");
+				return;
+			}
+
+			if (Util::FrameProbe::IsFrameHost()) {
+				logger::info(
+					"[SCM] Frame host: ClearDSV swallow via detour_vfunc_vtable_only "
+					"(slot 53; no Detours trampoline)");
+				stl::detour_vfunc_vtable_only<53, Hook_ClearDepthStencilView>(context);
+				return;
+			}
+
+			logger::info("[SCM] ClearDSV swallow via detour_vfunc (slot 53; Detours-first)");
 			stl::detour_vfunc<53, Hook_ClearDepthStencilView>(context);
 		}
 

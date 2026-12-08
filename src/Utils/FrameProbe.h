@@ -60,6 +60,12 @@ namespace Util::FrameProbe
 	{
 		return EnvIsOne("OPEN_SHADERS_PROBE_SKIP_D3D_CONTEXT_HOOKS");
 	}
+	/// LLF shadow atlas ClearDepthStencilView swallow hook (InstallClearHook).
+	/// Diagnostic peel: SKIP=1 leaves atlas resources on but does not install the hook.
+	inline bool SkipAtlasClearHook()
+	{
+		return EnvIsOne("OPEN_SHADERS_PROBE_SKIP_ATLAS_CLEAR_HOOK");
+	}
 
 	// Layer B — Menu::Init steps
 	inline bool SkipMenuIcons()
